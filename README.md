@@ -2,6 +2,13 @@
 
 A Chrome extension (MV3) that reorders files on GitHub Pull Request diff pages by AI-determined review priority. Toggle between the original file order and an AI-optimized order designed for human cognitive flow.
 
+
+
+https://github.com/user-attachments/assets/58b5adbe-d890-4a29-8337-3fae8bf096eb
+
+
+
+
 > **Disclaimer**: This is a just-for-fun project. In a world where AI already reviews code, I wondered if AI could at least help human reviewers by sorting files in a better order. Most of the code was written by AI; I just directed and gave orders. I have no professional experience with JS frontend or Chrome extension development. There are also several critical issues (see below). For all these reasons, I have no plans to publish this on the Chrome Web Store, nor do I intend to develop this project any further.
 
 ## How it works
