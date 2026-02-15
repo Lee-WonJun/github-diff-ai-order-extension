@@ -27,6 +27,7 @@
     pathToContainer: new Map(),
     pathToTreeLink: new Map(),
     settings: null,
+    debugMode: false,
     panel: null,
     statusEl: null,
     promptSelectEl: null,
@@ -46,6 +47,13 @@
   evaluateRoute().catch((error) => {
     setStatus(`Route setup failed: ${error.message || String(error)}`, true);
   });
+
+  function dbg() {
+    if (state.debugMode) console.log.apply(console, arguments);
+  }
+  function dbgWarn() {
+    if (state.debugMode) console.warn.apply(console, arguments);
+  }
 
   function installRouteWatchers() {
     document.addEventListener("turbo:load", () => {
@@ -532,7 +540,7 @@
     if (isError) {
       console.error("[ReorderAI Error]", message);
     } else {
-      console.log("[ReorderAI]", message);
+      dbg("[ReorderAI]", message);
     }
     if (!state.statusEl) {
       return;
@@ -568,6 +576,8 @@
       activeProviderProfileId: C.pickActiveId(providerProfiles, raw[C.STORAGE_KEYS.activeProviderProfileId]),
       ignorePatterns: ignorePatterns.length > 0 ? ignorePatterns : defaults.ignorePatterns
     };
+
+    state.debugMode = Boolean(raw[C.STORAGE_KEYS.debugMode]);
 
     const payload = {};
     payload[C.STORAGE_KEYS.promptProfiles] = state.settings.promptProfiles;
@@ -634,14 +644,14 @@
   }
 
   async function scanDomMappings(autoSelectFirstFile) {
-    console.log("[ReorderAI] Starting scanDomMappings...");
+    dbg("[ReorderAI] Starting scanDomMappings...");
     const pathToTreeLink = new Map();
     const pathToContainer = new Map();
     const hashToPath = new Map();
 
     // Step 1: Find all links pointing to diffs (both sidebar tree and diff headers)
     const diffLinks = Array.from(document.querySelectorAll('a[href^="#diff-"]'));
-    console.log(`[ReorderAI] Found ${diffLinks.length} diff links.`);
+    dbg(`[ReorderAI] Found ${diffLinks.length} diff links.`);
 
     for (let i = 0; i < diffLinks.length; i += 1) {
       const link = diffLinks[i];
@@ -670,7 +680,7 @@
     const diffListParent = findDiffListParent();
 
     if (diffListParent) {
-      console.log("[ReorderAI] Found diff list parent:", diffListParent.className || "(no class)", "children:", diffListParent.children.length);
+      dbg("[ReorderAI] Found diff list parent:", diffListParent.className || "(no class)", "children:", diffListParent.children.length);
 
       // Step 3: For each known path, find the <code> containing that path text,
       // then walk up to the naked <div> wrapper that is a direct child of diffListParent
@@ -681,19 +691,19 @@
         const wrapper = findWrapperDivForPath(path, diffListParent);
         if (wrapper) {
           pathToContainer.set(path, wrapper);
-          console.log("[ReorderAI] Mapped wrapper for:", path);
+          dbg("[ReorderAI] Mapped wrapper for:", path);
         } else {
-          console.warn("[ReorderAI] Could not find wrapper for path:", path);
+          dbgWarn("[ReorderAI] Could not find wrapper for path:", path);
         }
       }
     } else {
-      console.warn("[ReorderAI] Could not find diff list parent!");
+      dbgWarn("[ReorderAI] Could not find diff list parent!");
     }
 
-    console.log(`[ReorderAI] Final pathToContainer size: ${pathToContainer.size}`);
+    dbg(`[ReorderAI] Final pathToContainer size: ${pathToContainer.size}`);
 
     if (pathToContainer.size === 0 && autoSelectFirstFile && pathToTreeLink.size > 0) {
-      console.log("[ReorderAI] No containers found but tree links exist. Attempting trigger click.");
+      dbg("[ReorderAI] No containers found but tree links exist. Attempting trigger click.");
       const firstLink = pathToTreeLink.values().next().value;
       if (firstLink && typeof firstLink.click === "function") {
         firstLink.click();
@@ -822,7 +832,7 @@
 
 
   function applyOriginal() {
-    console.log("[ReorderAI] Applying Original Order...");
+    dbg("[ReorderAI] Applying Original Order...");
     if (state.isApplyingOrder) return;
 
     if (!state.originalOrder || state.originalOrder.length === 0) {
@@ -850,7 +860,7 @@
   }
 
   function applyAi() {
-    console.log("[ReorderAI] Applying AI Order...");
+    dbg("[ReorderAI] Applying AI Order...");
     if (state.isApplyingOrder) return;
 
     if (!state.aiOrder || state.aiOrder.length === 0) {
@@ -858,26 +868,26 @@
       return;
     }
 
-    console.group("[ReorderAI] AI Result Debug");
+    if (state.debugMode) console.group("[ReorderAI] AI Result Debug");
     if (state.aiResultsByPath) {
-      console.log("Scores by Path:");
+      dbg("Scores by Path:");
       // Create a nice table for the user
       const tableData = Object.values(state.aiResultsByPath).map(r => ({
         path: r.path,
         score: r.score,
         rationale: r.rationale || ""
       })).sort((a, b) => b.score - a.score);
-      console.table(tableData);
+      if (state.debugMode) console.table(tableData);
     }
-    console.log("Final Order Sequence:", state.aiOrder);
-    console.groupEnd();
+    dbg("Final Order Sequence:", state.aiOrder);
+    if (state.debugMode) console.groupEnd();
 
-    console.log("[ReorderAI] Sorting Main Diff View...");
+    dbg("[ReorderAI] Sorting Main Diff View...");
     state.isApplyingOrder = true;
     try {
       const diffsChanged = applyOrder(state.aiOrder, state.pathToContainer);
 
-      console.log("[ReorderAI] Sorting Sidebar File Tree...");
+      dbg("[ReorderAI] Sorting Sidebar File Tree...");
       const treeChanged = applyOrder(state.aiOrder, state.pathToTreeLink);
 
       state.lastApplied = "ai";
@@ -995,7 +1005,7 @@
       }
 
       setStatus("Requesting AI ranking...");
-      console.log("[ReorderAI] Sent prompt:", renderedPrompt);
+      dbg("[ReorderAI] Sent prompt:", renderedPrompt);
       const providerResponse = await sendRuntimeMessage({
         type: "reorderai:invoke-provider",
         provider: providerProfile,
@@ -1003,7 +1013,7 @@
         renderedPrompt: renderedPrompt
       });
 
-      console.log("[ReorderAI] Raw response:", JSON.stringify(providerResponse, null, 2));
+      dbg("[ReorderAI] Raw response:", JSON.stringify(providerResponse, null, 2));
 
       if (!providerResponse || !providerResponse.ok) {
         throw new Error(
@@ -1017,13 +1027,13 @@
         throw new Error(`Provider returned invalid schema: ${validation.errors.join("; ")}`);
       }
 
-      console.log("[ReorderAI] AI paths:", validation.value.results.map(r => r.path));
-      console.log("[ReorderAI] DOM paths:", aiTargets);
-      console.log("[ReorderAI] validation.value:", JSON.stringify(validation.value));
-      console.log("[ReorderAI] normalizeAiResults fn:", C.normalizeAiResults.toString().slice(0, 200));
+      dbg("[ReorderAI] AI paths:", validation.value.results.map(r => r.path));
+      dbg("[ReorderAI] DOM paths:", aiTargets);
+      dbg("[ReorderAI] validation.value:", JSON.stringify(validation.value));
+      dbg("[ReorderAI] normalizeAiResults fn:", C.normalizeAiResults.toString().slice(0, 200));
 
       const resultsByPath = C.normalizeAiResults(validation.value, aiTargets);
-      console.log("[ReorderAI] resultsByPath:", JSON.stringify(resultsByPath, null, 2));
+      dbg("[ReorderAI] resultsByPath:", JSON.stringify(resultsByPath, null, 2));
       const aiOrder = C.buildAiOrder({
         aiTargets: aiTargets,
         originalOrder: state.originalOrder,
@@ -1372,7 +1382,7 @@
 
     let changed = false;
 
-    console.log(`[ReorderAI] applyOrder: ${pathToElement.size} elements, ${parentGroups.size} parent group(s)`);
+    dbg(`[ReorderAI] applyOrder: ${pathToElement.size} elements, ${parentGroups.size} parent group(s)`);
 
     // Build target index map once
     const targetIndices = new Map();

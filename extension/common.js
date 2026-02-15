@@ -14,7 +14,8 @@
     activePromptProfileId: "reorderai_activePromptProfileId",
     providerProfiles: "reorderai_providerProfiles",
     activeProviderProfileId: "reorderai_activeProviderProfileId",
-    ignorePatterns: "reorderai_ignorePatterns"
+    ignorePatterns: "reorderai_ignorePatterns",
+    debugMode: "reorderai_debugMode"
   };
 
   const DEFAULT_IGNORE_PATTERNS = [
@@ -431,11 +432,6 @@
             matchedTarget = targets[t];
             break;
           }
-        }
-
-        if (!matchedTarget) {
-          console.warn("[ReorderAI][normalize] NO MATCH for aiPath:", JSON.stringify(aiPath), "len:", aiPath.length);
-          console.warn("[ReorderAI][normalize] targets:", targets.map(function(t) { return JSON.stringify(normalizePath(t)) + " (len " + normalizePath(t).length + ")"; }));
         }
 
         if (!matchedTarget) {

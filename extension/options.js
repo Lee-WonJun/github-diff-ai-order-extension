@@ -56,6 +56,7 @@
     el.providerDelete = document.getElementById("providerDelete");
 
     el.status = document.getElementById("status");
+    el.debugMode = document.getElementById("debugMode");
   }
 
   function bindEvents() {
@@ -64,6 +65,13 @@
     el.promptNew.addEventListener("click", onPromptNew);
     el.promptSave.addEventListener("click", onPromptSave);
     el.promptDelete.addEventListener("click", onPromptDelete);
+
+    el.debugMode.addEventListener("change", async () => {
+      const payload = {};
+      payload[C.STORAGE_KEYS.debugMode] = el.debugMode.checked;
+      await storageSet(payload);
+      setStatus(el.debugMode.checked ? "Debug mode enabled" : "Debug mode disabled");
+    });
 
     el.ignoreAdd.addEventListener("click", onIgnoreAdd);
     el.ignoreInput.addEventListener("keydown", (event) => {
@@ -103,6 +111,8 @@
       ignorePatterns: ignorePatterns.length > 0 ? ignorePatterns : defaults.ignorePatterns
     };
 
+    state.debugMode = Boolean(raw[C.STORAGE_KEYS.debugMode]);
+
     await persistSettings();
   }
 
@@ -120,6 +130,7 @@
     renderPrompts();
     renderIgnorePatterns();
     renderProviders();
+    el.debugMode.checked = Boolean(state.debugMode);
   }
 
   function renderPrompts() {
