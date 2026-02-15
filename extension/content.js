@@ -183,31 +183,62 @@
         top: 72px;
         right: 16px;
         z-index: 9999;
-        width: min(320px, calc(100vw - 24px));
-        background: rgba(255, 255, 255, 0.97);
-        border: 1px solid #d0d7de;
-        border-radius: 8px;
-        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.12);
+        width: min(300px, calc(100vw - 24px));
+        background: rgba(22, 27, 34, 0.25);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        border: 1px solid rgba(240, 246, 252, 0.06);
+        border-radius: 12px;
+        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15);
         font-size: 12px;
-        color: #24292f;
-        padding: 10px;
+        color: rgba(230, 237, 243, 0.6);
+        padding: 12px;
+        transition: background 0.25s, color 0.25s, box-shadow 0.25s, border-color 0.25s;
+      }
+      #reorder-ai-panel:hover {
+        background: rgba(22, 27, 34, 0.82);
+        border-color: rgba(240, 246, 252, 0.1);
+        box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+        color: #e6edf3;
       }
       #reorder-ai-panel * {
         box-sizing: border-box;
-        font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;
+      }
+      #reorder-ai-panel .reorder-ai-header {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 10px;
+        padding-bottom: 8px;
+        border-bottom: 1px solid rgba(240, 246, 252, 0.06);
+      }
+      #reorder-ai-panel .reorder-ai-logo {
+        width: 16px; height: 16px;
+        border-radius: 3px;
+        background: rgba(139, 92, 246, 0.5);
+        display: flex; align-items: center; justify-content: center;
+        font-size: 10px; font-weight: 700; color: #fff; line-height: 1;
+        flex-shrink: 0;
+        transition: background 0.25s;
+      }
+      #reorder-ai-panel:hover .reorder-ai-logo {
+        background: #8b5cf6;
+      }
+      #reorder-ai-panel .reorder-ai-title {
+        font-weight: 600;
+        font-size: 13px;
+        flex: 1;
+        color: inherit;
       }
       #reorder-ai-panel .reorder-ai-row {
         display: flex;
-        gap: 8px;
+        gap: 6px;
         align-items: center;
         margin-bottom: 8px;
       }
       #reorder-ai-panel .reorder-ai-row:last-child {
         margin-bottom: 0;
-      }
-      #reorder-ai-panel .reorder-ai-title {
-        font-weight: 600;
-        flex: 1;
       }
       #reorder-ai-panel label {
         display: block;
@@ -216,36 +247,118 @@
       #reorder-ai-panel label span {
         display: block;
         margin-bottom: 4px;
-        color: #57606a;
+        color: #8b949e;
+        font-size: 11px;
       }
-      #reorder-ai-panel select,
-      #reorder-ai-panel button {
+      #reorder-ai-panel select {
         width: 100%;
         border-radius: 6px;
-        border: 1px solid #d0d7de;
-        padding: 6px 8px;
-        background: #ffffff;
+        border: 1px solid rgba(240, 246, 252, 0.1);
+        padding: 5px 8px;
+        background: rgba(110, 118, 129, 0.15);
+        color: #e6edf3;
+        font-size: 12px;
+        outline: none;
+        appearance: auto;
+      }
+      #reorder-ai-panel select:focus {
+        border-color: #58a6ff;
+        box-shadow: 0 0 0 2px rgba(88, 166, 255, 0.3);
+      }
+      #reorder-ai-panel .reorder-ai-actions {
+        display: flex;
+        gap: 6px;
+        margin-top: 2px;
+      }
+      #reorder-ai-panel .reorder-ai-btn {
+        flex: 1;
+        border-radius: 6px;
+        border: 1px solid rgba(240, 246, 252, 0.06);
+        padding: 6px 10px;
+        background: rgba(110, 118, 129, 0.08);
         color: inherit;
         font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+        transition: background 0.15s, border-color 0.15s, color 0.25s, opacity 0.25s;
       }
-      #reorder-ai-panel button:hover {
-        border-color: #0969da;
+      #reorder-ai-panel:hover .reorder-ai-btn {
+        border-color: rgba(240, 246, 252, 0.1);
+        background: rgba(110, 118, 129, 0.15);
       }
-      #reorder-ai-panel .reorder-ai-row button {
-        flex: 1;
+      #reorder-ai-panel .reorder-ai-btn:hover {
+        background: rgba(110, 118, 129, 0.3);
+        border-color: rgba(240, 246, 252, 0.2);
+      }
+      #reorder-ai-panel .reorder-ai-btn-primary {
+        background: rgba(88, 166, 255, 0.1);
+        border-color: rgba(88, 166, 255, 0.2);
+        color: rgba(88, 166, 255, 0.6);
+      }
+      #reorder-ai-panel:hover .reorder-ai-btn-primary {
+        background: rgba(88, 166, 255, 0.2);
+        border-color: rgba(88, 166, 255, 0.4);
+        color: #58a6ff;
+      }
+      #reorder-ai-panel .reorder-ai-btn-primary:hover {
+        background: rgba(88, 166, 255, 0.3);
+      }
+      #reorder-ai-panel .reorder-ai-btn-danger {
+        flex: 0 0 32px;
+        background: rgba(248, 81, 73, 0.05);
+        border-color: rgba(248, 81, 73, 0.15);
+        color: rgba(248, 81, 73, 0.5);
+        font-size: 13px;
+      }
+      #reorder-ai-panel:hover .reorder-ai-btn-danger {
+        background: rgba(248, 81, 73, 0.1);
+        border-color: rgba(248, 81, 73, 0.3);
+        color: #f85149;
+      }
+      #reorder-ai-panel .reorder-ai-btn-danger:hover {
+        background: rgba(248, 81, 73, 0.25);
       }
       #reorder-ai-panel .reorder-ai-link {
         border: none;
         background: transparent;
         padding: 0;
         width: auto;
-        color: #0969da;
+        color: inherit;
         cursor: pointer;
-        text-decoration: underline;
+        font-size: 11px;
+        transition: color 0.15s;
+      }
+      #reorder-ai-panel .reorder-ai-link:hover {
+        color: #58a6ff;
       }
       #reorder-ai-panel .reorder-ai-status {
         min-height: 16px;
-        color: #57606a;
+        color: #8b949e;
+        font-size: 11px;
+        margin-top: 8px;
+        padding-top: 8px;
+        border-top: 1px solid rgba(240, 246, 252, 0.06);
+      }
+      #reorder-ai-panel .reorder-ai-details-toggle {
+        width: 100%;
+        border: none;
+        background: transparent;
+        color: #8b949e;
+        font-size: 11px;
+        cursor: pointer;
+        padding: 4px 0 0;
+        text-align: left;
+        transition: color 0.15s;
+      }
+      #reorder-ai-panel .reorder-ai-details-toggle:hover {
+        color: #58a6ff;
+      }
+      #reorder-ai-panel .reorder-ai-collapsible {
+        display: none;
+        margin-top: 8px;
+      }
+      #reorder-ai-panel .reorder-ai-collapsible.open {
+        display: block;
       }
       @media (max-width: 920px) {
         #reorder-ai-panel {
@@ -267,23 +380,30 @@
     const panel = document.createElement("section");
     panel.id = "reorder-ai-panel";
     panel.innerHTML = `
-      <div class="reorder-ai-row">
+      <div class="reorder-ai-header">
+        <div class="reorder-ai-logo">R</div>
         <div class="reorder-ai-title">Reorder AI</div>
-        <button id="reorder-ai-open-options" type="button" class="reorder-ai-link">Options</button>
+        <button id="reorder-ai-open-options" type="button" class="reorder-ai-link">⚙</button>
       </div>
-      <label>
-        <span>Prompt Profile</span>
-        <select id="reorder-ai-prompt-select"></select>
-      </label>
-      <label>
-        <span>Provider Profile</span>
-        <select id="reorder-ai-provider-select"></select>
-      </label>
-      <div class="reorder-ai-row">
-        <button id="reorder-ai-original" type="button">Original</button>
-        <button id="reorder-ai-ai" type="button">AI Order</button>
+      <div class="reorder-ai-actions">
+        <button id="reorder-ai-original" type="button" class="reorder-ai-btn">Original</button>
+        <button id="reorder-ai-ai" type="button" class="reorder-ai-btn reorder-ai-btn-primary">AI Order</button>
       </div>
-      <div id="reorder-ai-status" class="reorder-ai-status"></div>
+      <button id="reorder-ai-details-toggle" type="button" class="reorder-ai-details-toggle">▸ More options</button>
+      <div id="reorder-ai-collapsible" class="reorder-ai-collapsible">
+        <label>
+          <span>Prompt</span>
+          <select id="reorder-ai-prompt-select"></select>
+        </label>
+        <label>
+          <span>Provider</span>
+          <select id="reorder-ai-provider-select"></select>
+        </label>
+        <div class="reorder-ai-actions" style="margin-top:8px">
+          <button id="reorder-ai-clear-cache" type="button" class="reorder-ai-btn reorder-ai-btn-danger" title="Clear cached AI results for this PR" style="flex:1">↻ Clear cache</button>
+        </div>
+        <div id="reorder-ai-status" class="reorder-ai-status"></div>
+      </div>
     `;
 
     document.body.appendChild(panel);
@@ -297,7 +417,14 @@
 
     const optionsButton = panel.querySelector("#reorder-ai-open-options");
     optionsButton.addEventListener("click", () => {
-      chrome.runtime.openOptionsPage();
+      chrome.runtime.sendMessage({ type: "reorderai:open-options" });
+    });
+
+    const detailsToggle = panel.querySelector("#reorder-ai-details-toggle");
+    const collapsible = panel.querySelector("#reorder-ai-collapsible");
+    detailsToggle.addEventListener("click", () => {
+      const isOpen = collapsible.classList.toggle("open");
+      detailsToggle.textContent = isOpen ? "▾ Less options" : "▸ More options";
     });
 
     state.promptSelectEl.addEventListener("change", async () => {
@@ -332,8 +459,19 @@
       }
     });
 
+    panel.querySelector("#reorder-ai-clear-cache").addEventListener("click", async () => {
+      const all = await storageGet(null);
+      const cacheKeys = Object.keys(all).filter((k) => k.startsWith(CACHE_PREFIX));
+      if (cacheKeys.length > 0) {
+        await storageRemove(cacheKeys);
+      }
+      invalidateAiState();
+      applyOriginal();
+      setStatus("Cache cleared. Click AI Order to re-request.");
+    });
+
     // Make Draggable
-    const header = panel.querySelector(".reorder-ai-row");
+    const header = panel.querySelector(".reorder-ai-header");
     header.style.cursor = "move";
     header.style.userSelect = "none";
 
@@ -400,7 +538,7 @@
       return;
     }
     state.statusEl.textContent = message || "";
-    state.statusEl.style.color = isError ? "#cf222e" : "#57606a";
+    state.statusEl.style.color = isError ? "#f85149" : "#8b949e";
   }
 
   function invalidateAiState() {

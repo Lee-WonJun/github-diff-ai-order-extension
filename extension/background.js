@@ -6,6 +6,11 @@ importScripts("common.js");
 const C = self.ReorderAICommon;
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (message && message.type === "reorderai:open-options") {
+    chrome.runtime.openOptionsPage();
+    return undefined;
+  }
+
   if (!message || message.type !== "reorderai:invoke-provider") {
     return undefined;
   }
