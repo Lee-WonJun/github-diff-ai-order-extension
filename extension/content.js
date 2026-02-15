@@ -865,8 +865,7 @@
       const tableData = Object.values(state.aiResultsByPath).map(r => ({
         path: r.path,
         score: r.score,
-        confidence: r.confidence,
-        tags: (r.tags || []).join(",")
+        rationale: r.rationale || ""
       })).sort((a, b) => b.score - a.score);
       console.table(tableData);
     }
@@ -996,12 +995,15 @@
       }
 
       setStatus("Requesting AI ranking...");
+      console.log("[ReorderAI] Sent prompt:", renderedPrompt);
       const providerResponse = await sendRuntimeMessage({
         type: "reorderai:invoke-provider",
         provider: providerProfile,
         systemMessage: C.DEFAULT_SYSTEM_MESSAGE,
         renderedPrompt: renderedPrompt
       });
+
+      console.log("[ReorderAI] Raw response:", JSON.stringify(providerResponse, null, 2));
 
       if (!providerResponse || !providerResponse.ok) {
         throw new Error(
@@ -1015,7 +1017,13 @@
         throw new Error(`Provider returned invalid schema: ${validation.errors.join("; ")}`);
       }
 
+      console.log("[ReorderAI] AI paths:", validation.value.results.map(r => r.path));
+      console.log("[ReorderAI] DOM paths:", aiTargets);
+      console.log("[ReorderAI] validation.value:", JSON.stringify(validation.value));
+      console.log("[ReorderAI] normalizeAiResults fn:", C.normalizeAiResults.toString().slice(0, 200));
+
       const resultsByPath = C.normalizeAiResults(validation.value, aiTargets);
+      console.log("[ReorderAI] resultsByPath:", JSON.stringify(resultsByPath, null, 2));
       const aiOrder = C.buildAiOrder({
         aiTargets: aiTargets,
         originalOrder: state.originalOrder,

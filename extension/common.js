@@ -71,15 +71,10 @@
     "- Files in the same group should have close but distinct scores.",
     "- Files in higher-priority groups must score higher than files in lower-priority groups.",
     "",
-    "## Tags",
-    "",
-    "Assign 1-3 tags per file from this list:",
-    "security, auth, permissions, secrets, payment, core-logic, bugfix,",
-    "data-migration, api-contract, performance, infra-ci, refactor, deps, tests, docs, generated, unknown",
-    "",
     "## Output rules",
     "",
     "- Return JSON only, conforming to the provided schema.",
+    "- Each result must have: path (string), score (0-100), rationale (string).",
     "- Only score paths listed in FILES below.",
     "- Analyze the diff content (patch field) carefully — do not rely solely on file path heuristics.",
     "- If patch is missing or empty, infer from path/metadata only and set confidence lower.",
@@ -129,18 +124,9 @@
             properties: {
               path: { type: "string" },
               score: { type: "number", minimum: 0, maximum: 100 },
-              tags: {
-                type: "array",
-                items: {
-                  type: "string",
-                  enum: ALLOWED_TAGS.slice()
-                }
-              },
-              risk_level: { type: "string", enum: ["low", "medium", "high"] },
-              confidence: { type: "number", minimum: 0, maximum: 1 },
               rationale: { type: "string" }
             },
-            required: ["path", "score", "tags", "risk_level", "confidence", "rationale"]
+            required: ["path", "score", "rationale"]
           }
         }
       },
@@ -251,7 +237,11 @@
   }
 
   function normalizePath(path) {
-    return String(path || "").replace(/\\+/g, "/").replace(/^\.\//, "");
+    return String(path || "")
+      .replace(/[^\x20-\x7E]/g, "")
+      .trim()
+      .replace(/\\+/g, "/")
+      .replace(/^\.\//, "");
   }
 
   function escapeRegExp(source) {
@@ -398,9 +388,10 @@
       }
 
       const keys = Object.keys(item).sort();
-      const required = ["confidence", "path", "rationale", "risk_level", "score", "tags"];
-      if (keys.length !== required.length || required.some(function (key, idx) { return keys[idx] !== key; })) {
-        errors.push(`${prefix} must contain only required fields`);
+      const required = ["path", "rationale", "score"];
+      const hasRequired = required.every(function (key) { return keys.includes(key); });
+      if (!hasRequired) {
+        errors.push(`${prefix} must contain path, score, rationale`);
       }
 
       if (typeof item.path !== "string" || item.path.trim() === "") {
@@ -409,23 +400,8 @@
       if (clampNumber(item.score, 0, 100) === null) {
         errors.push(`${prefix}.score must be a number in 0..100`);
       }
-      if (clampNumber(item.confidence, 0, 1) === null) {
-        errors.push(`${prefix}.confidence must be a number in 0..1`);
-      }
-      if (!["low", "medium", "high"].includes(item.risk_level)) {
-        errors.push(`${prefix}.risk_level must be one of low|medium|high`);
-      }
       if (typeof item.rationale !== "string") {
         errors.push(`${prefix}.rationale must be a string`);
-      }
-      if (!Array.isArray(item.tags)) {
-        errors.push(`${prefix}.tags must be an array`);
-      } else {
-        for (let t = 0; t < item.tags.length; t += 1) {
-          if (!ALLOWED_TAGS.includes(item.tags[t])) {
-            errors.push(`${prefix}.tags[${t}] has an invalid value`);
-          }
-        }
       }
     }
 
@@ -446,35 +422,37 @@
         if (!item || typeof item.path !== "string") {
           continue;
         }
-        const path = normalizePath(item.path);
-        if (!targets.includes(path)) {
+        const aiPath = normalizePath(item.path);
+        var matchedTarget = null;
+
+        for (let t = 0; t < targets.length; t += 1) {
+          var tPath = normalizePath(targets[t]);
+          if (tPath === aiPath) {
+            matchedTarget = targets[t];
+            break;
+          }
+        }
+
+        if (!matchedTarget) {
+          console.warn("[ReorderAI][normalize] NO MATCH for aiPath:", JSON.stringify(aiPath), "len:", aiPath.length);
+          console.warn("[ReorderAI][normalize] targets:", targets.map(function(t) { return JSON.stringify(normalizePath(t)) + " (len " + normalizePath(t).length + ")"; }));
+        }
+
+        if (!matchedTarget) {
           continue;
         }
-        resultMap[path] = {
-          path: path,
+        resultMap[matchedTarget] = {
+          path: matchedTarget,
           score: typeof item.score === "number" ? item.score : 0,
-          tags: Array.isArray(item.tags) && item.tags.length > 0 ? item.tags.slice() : ["unknown"],
-          risk_level: ["low", "medium", "high"].includes(item.risk_level) ? item.risk_level : "low",
-          confidence: typeof item.confidence === "number" ? item.confidence : 0,
-          rationale:
-            typeof item.rationale === "string" && item.rationale.trim()
-              ? item.rationale
-              : "No rationale provided by the model."
+          rationale: typeof item.rationale === "string" && item.rationale.trim() ? item.rationale : ""
         };
       }
     }
 
     for (let j = 0; j < targets.length; j += 1) {
-      const path = targets[j];
+      var path = targets[j];
       if (!Object.prototype.hasOwnProperty.call(resultMap, path)) {
-        resultMap[path] = {
-          path: path,
-          score: 0,
-          tags: ["unknown"],
-          risk_level: "low",
-          confidence: 0,
-          rationale: "No AI result returned for this file."
-        };
+        resultMap[path] = { path: path, score: 0, rationale: "" };
       }
     }
 
@@ -656,14 +634,6 @@
     return {
       path: path,
       score: typeof result.score === "number" ? Math.max(0, Math.min(100, result.score)) : 0,
-      tags:
-        Array.isArray(result.tags) && result.tags.length > 0
-          ? result.tags.filter(function (tag) {
-              return ALLOWED_TAGS.includes(tag);
-            })
-          : ["unknown"],
-      risk_level: ["low", "medium", "high"].includes(result.risk_level) ? result.risk_level : "low",
-      confidence: typeof result.confidence === "number" ? Math.max(0, Math.min(1, result.confidence)) : 0,
       rationale: typeof result.rationale === "string" ? result.rationale : ""
     };
   }
