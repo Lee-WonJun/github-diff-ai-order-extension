@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "Reorder AI (GitHub PR /changes)",
+  "version": "0.1.0",
+  "description": "Reorder GitHub PR files by AI review priority after entering via /changes.",
+  "permissions": ["storage"],
+  "host_permissions": ["https://*/*", "http://*/*"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://github.com/*/*/pull/*/changes*",
+        "https://github.com/*/*/pull/*/files*"
+      ],
+      "js": ["common.js", "content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "options_page": "options.html",
+  "action": {
+    "default_title": "Reorder AI"
+  }
+}

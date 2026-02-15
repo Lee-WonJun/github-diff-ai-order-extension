@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Reorder AI Options</title>
+    <link rel="stylesheet" href="options.css" />
+  </head>
+  <body>
+    <main class="page">
+      <h1>Reorder AI Options</h1>
+
+      <section class="card">
+        <h2>Prompt Profiles</h2>
+        <label class="field">
+          <span>Active Prompt Profile</span>
+          <select id="activePromptSelect"></select>
+        </label>
+
+        <div class="grid two-col">
+          <label class="field">
+            <span>Profiles</span>
+            <select id="promptList" size="6"></select>
+          </label>
+          <div class="stack">
+            <label class="field">
+              <span>Name</span>
+              <input id="promptName" type="text" />
+            </label>
+            <label class="field">
+              <span>Template</span>
+              <textarea id="promptTemplate" rows="10"></textarea>
+            </label>
+            <div class="row">
+              <button id="promptNew" type="button">New</button>
+              <button id="promptSave" type="button">Save</button>
+              <button id="promptDelete" type="button" class="danger">Delete</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Ignore Patterns</h2>
+        <p class="hint">Ignored files are excluded from AI requests and always ranked last in AI Order.</p>
+        <div class="row">
+          <input id="ignoreInput" type="text" placeholder="e.g. **/dist/**" />
+          <button id="ignoreAdd" type="button">Add</button>
+        </div>
+        <ul id="ignoreList" class="list"></ul>
+      </section>
+
+      <section class="card">
+        <h2>Provider Profiles</h2>
+        <label class="field">
+          <span>Active Provider Profile</span>
+          <select id="activeProviderSelect"></select>
+        </label>
+
+        <div class="grid two-col">
+          <label class="field">
+            <span>Profiles</span>
+            <select id="providerList" size="6"></select>
+          </label>
+          <div class="stack">
+            <label class="field">
+              <span>Name</span>
+              <input id="providerName" type="text" />
+            </label>
+            <label class="field">
+              <span>Format</span>
+              <select id="providerFormat">
+                <option value="openai_compat">openai_compat</option>
+                <option value="custom_http">custom_http</option>
+                <option value="gemini_native">gemini_native</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Endpoint</span>
+              <input id="providerEndpoint" type="url" placeholder="https://..." />
+            </label>
+            <label class="field">
+              <span>Model</span>
+              <input id="providerModel" type="text" placeholder="gpt-4o-mini" />
+            </label>
+            <label class="field">
+              <span>Auth Type</span>
+              <select id="providerAuthType">
+                <option value="apiKey">apiKey</option>
+                <option value="none">none</option>
+                <option value="headerTemplate">headerTemplate</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>API Key</span>
+              <input id="providerApiKey" type="password" placeholder="Stored in chrome.storage.local" />
+            </label>
+            <label class="field">
+              <span>Header Name</span>
+              <input id="providerHeaderName" type="text" placeholder="Authorization" />
+            </label>
+            <label class="field">
+              <span>Header Template JSON</span>
+              <textarea id="providerHeaderTemplate" rows="5" placeholder='{"X-API-Key":"..."}'></textarea>
+            </label>
+            <label class="field">
+              <span>JSON Response Mode</span>
+              <select id="providerJsonMode">
+                <option value="schema">schema</option>
+                <option value="object">object</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Timeout (ms)</span>
+              <input id="providerTimeout" type="number" min="1000" step="500" />
+            </label>
+
+            <div class="row">
+              <button id="providerNew" type="button">New</button>
+              <button id="providerSave" type="button">Save</button>
+              <button id="providerDelete" type="button" class="danger">Delete</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <p id="status" class="status" role="status" aria-live="polite"></p>
+    </main>
+
+    <script src="common.js"></script>
+    <script src="options.js"></script>
+  </body>
+</html>
