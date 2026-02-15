@@ -1,468 +1,302 @@
 # AGENTS.md — Reorder AI (GitHub PR /changes)
 
-This document defines the implementation requirements, architecture constraints, caching rules, default prompts, and the **required JSON response schema** used by the extension.
+This document defines the architecture, constraints, and behavioral rules for the extension. It serves as the authoritative reference for AI-assisted development on this codebase.
 
-## 1) Hard requirements (must pass)
+---
 
-1. The extension must **only run for PRs entered via `/changes`**.
-2. Must support toggling between:
-   - **Original Order**
-   - **AI Order**
-3. Must **cache** AI results so the same conditions only trigger **one AI request**.
-4. Must support **ignore patterns**:
-   - ignored files are never sent to AI (token waste prevention)
-   - ignored files are always ranked last
-5. Must support multiple **prompt profiles**:
-   - create/edit/delete named prompts
-   - select active profile via dropdown in the page UI
-6. Must support user-configurable **AI providers**:
-   - endpoint + model + auth configuration
-   - works with Groq / Gemini Flash / others via user-provided endpoints
-   - the extension requires the provider to return a **JSON response** matching the schema
+## Architecture overview
 
-Additional policy:
-- Provider secrets (API keys) are stored **locally** in the user’s browser (`chrome.storage.local`). Do not use `chrome.storage.sync` for secrets.
+```
+extension/
+  manifest.json        MV3 manifest (content scripts on all github.com pages)
+  common.js            Shared constants, schema, utilities (UMD, used by all scripts)
+  content.js           Content script: URL gating, DOM scanning, reorder logic, floating panel
+  background.js        Service worker: AI provider invocation, response validation, options page opener
+  options.html/js/css  Options page: CRUD for prompt profiles, provider profiles, ignore patterns
+tests/
+  common.test.js       Unit tests for common.js
+  test_apply_order.js  Tests for DOM reorder logic
+  test_dom_simulation.js  Tests for DOM scanning strategies
+```
 
-## 2) URL gating: only when entered via `/changes`
+All scripts share `common.js` via UMD. Content script and background communicate through `chrome.runtime.sendMessage`. Settings and cache live in `chrome.storage.local`.
 
-### Problem
-GitHub often redirects or SPA-navigates `/changes` to `/files`, where the diffs actually render. If we only match `/changes`, the code won’t run on `/files`. If we match `/files` unconditionally, we’d run even when users never opted in.
+---
 
-### Required solution
-- Inject content scripts on both:
-  - `/pull/*/changes*`
-  - `/pull/*/files*`
-- But **only activate features on `/files`** if a gate flag indicates the tab started at `/changes`.
+## 1. URL gating
 
-### Gate flag storage (tab-scoped)
-Use `sessionStorage` (tab-only) to store an opt-in flag.
+The content script is injected on **all** `github.com` pages (`matches: ["https://github.com/*"]`) because GitHub uses SPA (Turbo) navigation. A narrow match pattern would miss SPA transitions into PR pages.
 
-On `/changes`:
-- `sessionStorage.reorderai_enabled = "1"`
-- `sessionStorage.reorderai_prKey = "{owner}/{repo}#pr{number}"`
-- `sessionStorage.reorderai_enabledAt = "{epochMs}"`
+Guards:
+- `window.__reorderAiInstalled = true` prevents duplicate execution.
+- `parsePrContext(pathname)` extracts `{owner, repo, number, view}` from the URL. Returns `null` for non-PR pages.
+- Features only activate when `view` is `"changes"` or `"files"`.
 
-On `/files`:
-- if `reorderai_enabled !== "1"` → return immediately
-- recompute current `prKey`; if mismatch → return immediately
+Route change detection:
+- `turbo:load`, `turbo:visit`, `popstate` events.
+- `MutationObserver` on `document.documentElement` watching `location.href` / `location.pathname` changes.
+- `state.isApplyingOrder` flag suppresses false positives during DOM reorder.
 
-SPA navigation support:
-- Listen for `turbo:load` / `turbo:visit` if available
-- Also maintain a lightweight URL change watcher (MutationObserver + pathname check) to re-evaluate gating.
+---
 
-Avoid duplicate injection:
-- `window.__reorderAiInstalled = true` guard
+## 2. Runtime state
 
-## 3) State model: original vs AI order
-
-Maintain runtime state in the content script:
-
-- `originalOrder: string[]` (paths)
-- `aiOrder: string[] | null`
-- `lastApplied: "original" | "ai" | null`
-- `lastCacheKey: string | null`
-- `aiResultsByPath: Record<string, AiResult> | null`
-- `ignoredPaths: string[]`
+```js
+state = {
+  activePr,            // {owner, repo, number, view}
+  activePrKey,         // "owner/repo#prN"
+  originalOrder,       // string[] — captured once per PR activation
+  aiOrder,             // string[] | null
+  lastApplied,         // "original" | "ai" | null
+  lastCacheKey,        // string | null
+  aiResultsByPath,     // Record<string, AiResult> | null
+  ignoredPaths,        // string[]
+  pathToContainer,     // Map<string, HTMLElement>
+  pathToTreeLink,      // Map<string, HTMLAnchorElement>
+  settings,            // loaded from chrome.storage.local
+  // ... UI element refs, observer refs, flags
+}
+```
 
 Rules:
-- Capture `originalOrder` once, at the first moment a meaningful file-container map is available.
-- Toggling **must never** re-call AI if `aiOrder` is already available (from cache or previous call).
-- If `aiOrder` is missing:
-  - compute cache key
-  - if cached → load and apply
-  - else → call provider once, validate JSON, cache, apply
+- `originalOrder` is captured once at first meaningful DOM scan.
+- Toggling Original/AI never re-calls AI if `aiOrder` exists.
+- If `aiOrder` is missing: compute cache key → check cache → call provider if miss → validate → cache → apply.
 
-## 4) DOM scanning (GitHub diff virtualization-safe)
+---
 
-Do not rely on a single selector. Implement multi-strategy mapping:
+## 3. DOM scanning
 
-### Required outputs
-- `pathToContainer: Map<string, HTMLElement>` (diff block containers currently in DOM)
-- `pathToTreeLink: Map<string, HTMLAnchorElement>` (file tree links, if present)
+Multi-strategy mapping to handle GitHub's diff virtualization:
 
-### Strategies
-1. File tree links:
-   - `a[href^="#diff-"]` → extract path from link text
-2. Diff targets:
-   - `[id^="diff-"]` (if present)
-3. From a target element, walk up parents to find a “file container”:
-   - contains diff-like content (table/code/diff markers)
-   - non-trivial height (e.g. > 200px) as a heuristic
-   - contains “view file” / header-like controls if detectable
+1. File tree links: `a[href^="#diff-"]` → extract path from link text.
+2. Diff targets: `[id^="diff-"]` → walk up to find container.
+3. Container heuristics: parent must contain diff content (table/code/diff markers) and have non-trivial height (>200px).
 
-### “No file selected” state
-In GitHub’s tree mode, there may be no diff blocks until a file is selected.
-If `autoSelectFirstFile === true`:
-- click the first `a[href^="#diff-"]`
-- delay (e.g. 400–800ms)
-- rescan
+Outputs:
+- `pathToContainer: Map<string, HTMLElement>`
+- `pathToTreeLink: Map<string, HTMLAnchorElement>`
 
-### Reordering limitation
-DOM reordering can only affect currently-rendered containers. This is expected. A panel-based navigator can complement it, but the core requirement is reorder toggle.
+Auto-select: if no diff blocks are visible (tree mode), click the first tree link and rescan after 600ms delay.
 
-## 5) Reorder implementation
+---
 
-Reorder is performed by physically moving DOM nodes:
+## 4. Reorder implementation
 
-- Determine a shared parent container for the file blocks.
-- For a desired path order, append the mapped container elements in that sequence:
-  - `parent.appendChild(container)`
+DOM reorder is performed by physically moving nodes:
 
-Functions:
-- `applyOrder(paths: string[], map: Map<string, HTMLElement>)`
-- `applyOriginal()`
-- `applyAi()`
+```js
+function applyOrder(paths, pathToElement) {
+  // find shared parent, appendChild in desired sequence
+}
+```
 
-Ignore handling:
-- Always compute final order as:
-  - `aiTargetsSorted` + `ignoredInOriginalOrder`
+Final order composition:
+- AI targets sorted by score descending (tie-break: original order index).
+- Ignored paths appended at the end in original order.
 
-## 6) Observer for dynamic updates
+`state.isApplyingOrder` flag is set during reorder to suppress the MutationObserver.
 
-GitHub may load additional diffs or change DOM structure.
+---
 
-Use a `MutationObserver` with debounce (200–400ms):
-- Rebuild mapping
-- Reapply `lastApplied` order (original or ai)
+## 5. MutationObserver
 
-Ensure:
-- observer is installed only once per page
-- disconnect on navigation / unload if needed
+A `MutationObserver` (debounced 300ms) watches the diff container for dynamic loads:
+- Rebuilds `pathToContainer` / `pathToTreeLink`.
+- Reapplies `lastApplied` order without new AI calls.
+- Installed once per PR activation. Disconnected on teardown.
 
-## 7) Ignore patterns
+---
 
-### Minimum support
-- Glob patterns (recommended) via a small matcher:
-  - `**` (multi-segment), `*` (single-segment), `?`
+## 6. Floating panel UI
 
-Ignore policy:
-- Ignored files:
-  - excluded from provider request payload
-  - always placed last
-  - internal order uses `originalOrder` (stable)
+The panel is a fixed-position `<section>` injected into `document.body`.
 
-Default ignore patterns (recommended):
-- `**/*.lock`
-- `package-lock.json`
-- `pnpm-lock.yaml`
-- `yarn.lock`
-- `**/dist/**`
-- `**/build/**`
-- `**/vendor/**`
-- `**/.next/**`
-- `**/coverage/**`
+Default state:
+- Semi-transparent (`background: rgba(22,27,34,0.25)`), becomes opaque on hover.
+- Shows only: header (logo + title + gear icon) and two buttons (Original, AI Order).
+- "More options" toggle expands: prompt select, provider select, clear cache button, status message.
 
-## 8) Caching: “same conditions → one AI call”
+Draggable via mousedown on the header. Bounded to viewport.
 
-### Storage location
-- Cache and secrets in `chrome.storage.local`
+---
 
-### Cache key composition (required)
-Include:
-- PR identity:
-  - `owner`, `repo`, `prNumber`
-  - `headSha` if obtainable; otherwise fallback fingerprint
-- Prompt profile:
-  - profile id
-  - **rendered prompt hash** (after variable substitution)
-- Provider profile:
-  - provider id
-  - provider config hash (endpoint, model, format, json mode, header template shape)
+## 7. Ignore patterns
+
+Glob matching with `**` (multi-segment), `*` (single-segment), `?` support. Implemented in `common.js` via `globToRegExp`.
+
+Ignored files:
+- Excluded from the AI request payload.
+- Always placed last in AI order (in original order among themselves).
+
+Default patterns:
+```
+**/*.lock, package-lock.json, pnpm-lock.yaml, yarn.lock,
+**/dist/**, **/build/**, **/vendor/**, **/.next/**, **/coverage/**
+```
+
+---
+
+## 8. Caching
+
+Storage: `chrome.storage.local` with key prefix `reorderai_cache_`.
+
+Cache key composition (SHA-256 of concatenated string):
+- PR identity: `owner/repo#prN@{headSha|fingerprint}`
+- Prompt: `profileId:sha256(renderedPrompt)`
+- Provider: `providerId:sha256(providerConfigShape)`
 - Ignore patterns hash
-- Schema version (so schema changes invalidate cache)
+- Schema version (`SCHEMA_VERSION = 2`)
 
-Recommended cache key string:
-- `github:{owner}/{repo}#pr{n}@{headShaOrFp}|prompt:{promptId}:{promptHash}|provider:{provId}:{provHash}|ignore:{ignoreHash}|schema:v{schemaVersion}`
-Hash the string (sha256) for final key.
+TTL:
+- With head SHA: 7 days.
+- Without head SHA (fallback fingerprint from file list hash): 1 day.
 
-### PR version / head SHA
-Try to detect head SHA via meta tags or DOM data attributes. If unavailable:
-- fallback fingerprint:
-  - PR URL + current file path list hash + timestamp-bounded TTL
+Cache is **not** invalidated by:
+- Toggling Original/AI.
+- DOM rescan after dynamic load.
 
-TTL policy (recommended):
-- with headSha: 7 days
-- without headSha: 1 day
+Cache **is** invalidated by:
+- Changing prompt profile or template content.
+- Changing provider settings.
+- Changing ignore patterns.
+- Schema version bump.
 
-### Cache entry shape (recommended)
-```ts
-type CacheEntry = {
-  key: string;
-  createdAt: number;
-  updatedAt: number;
-  schemaVersion: number;
-  pr: { owner: string; repo: string; number: number; headSha?: string; fingerprint?: string };
-  prompt: { profileId: string; promptHash: string };
-  provider: { providerId: string; providerHash: string };
-  ignoredPaths: string[];
-  resultsByPath: Record<string, AiResult>;
-  aiOrder: string[];
-};
+---
 
-type AiResult = {
-  path: string;
-  score: number; // 0..100
-  tags: string[];
-  risk_level: "low" | "medium" | "high";
-  confidence: number; // 0..1
-  rationale: string; // 1-3 sentences
-};
-````
-
-Do not re-request AI when:
-
-* toggling Original ↔ AI
-* reapplying AI order
-* rescanning DOM after dynamic load (reuse cached results/order)
-
-## 9) Prompt profiles
-
-### Data model
+## 9. Prompt profiles
 
 ```ts
 type PromptProfile = {
   id: string;
-  name: string;      // e.g. "nodejs", "csharp"
-  template: string;  // prompt template
+  name: string;
+  template: string;
   updatedAt: number;
 };
 ```
 
-### Variables available in templates
+Template variables: `{{repo}}`, `{{prNumber}}`, `{{title}}`, `{{body}}`, `{{files}}`.
 
-* `{{repo}}` → `owner/repo`
-* `{{prNumber}}`
-* `{{title}}` (optional)
-* `{{body}}` (optional)
-* `{{files}}` → AI target file list payload (stringified JSON or concise text)
+The default `general` profile uses a three-step prompt:
 
-Template rendering must produce:
+1. **Group** files by logical coupling (service+caller, type+consumer, module+test).
+2. **Order groups** by risk tier:
+   - 90-100: security, auth, permissions, secrets, payment
+   - 75-89: core-logic, bugfix
+   - 60-74: data-migration, api-contract
+   - 45-59: performance, infra-ci
+   - 25-44: refactor, deps
+   - 0-24: tests, docs, generated
+3. **Order within groups** for comprehension: contract/interface → implementation → callers → tests.
 
-* renderedPrompt string
-* `promptHash = sha256(renderedPrompt)`
+System message (fixed): instructs the model to act as a senior code reviewer optimizing for human cognition, JSON-only output.
 
-The hash must be part of the cache key.
+---
 
-## 10) Provider profiles (user-configurable AI endpoints)
-
-### Data model (recommended)
+## 10. Provider profiles
 
 ```ts
 type ProviderProfile = {
   id: string;
   name: string;
-  format: "openai_compat" | "custom_http" | "gemini_native"; // gemini_native optional
-  endpoint: string; // full URL
+  format: "openai_compat" | "custom_http" | "gemini_native";
+  endpoint: string;
   model: string;
   auth: {
     type: "apiKey" | "none" | "headerTemplate";
     apiKey?: string;
-    headerName?: string;        // e.g. "Authorization"
-    headerTemplateJson?: object; // merged into request headers
+    headerName?: string;
+    headerTemplateJson?: object;
   };
-  jsonResponseMode: "schema" | "object"; // response must be JSON; schema preferred
+  jsonResponseMode: "schema" | "object";
   timeoutMs: number;
   updatedAt: number;
 };
 ```
 
-### Key storage
+- `schema` mode: sends `response_format: { type: "json_schema", json_schema: RESPONSE_SCHEMA }`.
+- `object` mode: sends `response_format: { type: "json_object" }`.
 
-* Store `apiKey` only in `chrome.storage.local`.
+API keys stored in `chrome.storage.local` only. Never in sync storage.
 
-### Response must be JSON
+The `openai_compat` adapter (in `background.js`) handles:
+- Auth header injection (Bearer token or custom header template).
+- AbortController timeout.
+- OpenAI-style response parsing (`choices[0].message.content`).
+- Schema validation via `C.validateAiResponse`.
 
-“JSON mode” in this project means:
+---
 
-* The provider response body must contain a JSON object matching the schema below.
-* The request payload can be any JSON the provider expects; the critical part is **JSON output**.
+## 11. AI response schema
 
-## 11) Default prompt (must ship as initial profile)
-
-Create a default prompt profile named `general`:
-
-### System message (fixed)
-
-You are a senior code reviewer. Your job is to prioritize which files to review first in this pull request. Output must be valid JSON only. Do not include any extra text.
-
-### User message template (default)
-
-```
-You will receive a pull request context and a list of changed files with optional truncated patches.
-Score each file by REVIEW PRIORITY from 0 to 100 (higher means review earlier).
-
-Rubric examples:
-- 90-100: auth/security/permissions/secrets, data migration, API contract changes, CI/deploy, payment
-- 60-89 : core logic changes, high-impact bug fixes, performance-sensitive paths
-- 30-59 : regular feature work, refactors with behavior-change risk
-- 0-29  : docs/tests/formatting-only changes
-
-Rules:
-- Return JSON only and conform to the provided schema.
-- Only score paths provided in FILES.
-- Provide rationale in 1–3 sentences.
-- If patch is missing/empty, infer only from path and metadata and lower confidence.
-
-PR:
-repo={{repo}}
-prNumber={{prNumber}}
-title={{title}}
-body={{body}}
-
-FILES (AI targets only; ignored files were excluded already):
-{{files}}
-```
-
-## 12) Required JSON response schema (must validate)
-
-Schema name: `reorder_ai_scores`
-Schema version: increment when changed (cache invalidation).
+Schema version: `2`. Name: `reorder_ai_scores`.
 
 ```json
 {
-  "name": "reorder_ai_scores",
-  "schema": {
-    "type": "object",
-    "additionalProperties": false,
-    "properties": {
-      "results": {
-        "type": "array",
-        "items": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "path": { "type": "string" },
-            "score": { "type": "number", "minimum": 0, "maximum": 100 },
-            "tags": {
-              "type": "array",
-              "items": {
-                "type": "string",
-                "enum": [
-                  "security",
-                  "auth",
-                  "permissions",
-                  "secrets",
-                  "data-migration",
-                  "api-contract",
-                  "infra-ci",
-                  "performance",
-                  "core-logic",
-                  "bugfix",
-                  "refactor",
-                  "tests",
-                  "docs",
-                  "deps",
-                  "generated",
-                  "unknown"
-                ]
-              }
-            },
-            "risk_level": { "type": "string", "enum": ["low", "medium", "high"] },
-            "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
-            "rationale": { "type": "string" }
-          },
-          "required": ["path", "score", "tags", "risk_level", "confidence", "rationale"]
-        }
-      }
-    },
-    "required": ["results"]
-  },
-  "strict": true
+  "results": [
+    {
+      "path": "string",
+      "score": 0-100,
+      "tags": ["security", "auth", ...],
+      "risk_level": "low" | "medium" | "high",
+      "confidence": 0-1,
+      "rationale": "string"
+    }
+  ]
 }
 ```
 
-Validation rules:
+Allowed tags (in priority order):
+`security`, `auth`, `permissions`, `secrets`, `payment`, `core-logic`, `bugfix`, `data-migration`, `api-contract`, `performance`, `infra-ci`, `refactor`, `deps`, `tests`, `docs`, `generated`, `unknown`.
 
-* Reject responses that are not parseable JSON.
-* Reject responses that do not match the schema.
-* If some items are missing, treat missing paths as score=0, confidence=0 (optional) but do not crash.
+Validation:
+- Reject non-parseable JSON.
+- Reject schema mismatches (strict: all 6 fields required per result, no extra properties).
+- Missing paths are filled with score=0, confidence=0 (no crash).
 
-## 13) Building AI Order from results
+---
 
-Process:
+## 12. Background service worker
 
-1. Build a map `{path -> score}` from `results`.
-2. For `aiTargets`:
+Handles two message types:
+- `reorderai:open-options` → calls `chrome.runtime.openOptionsPage()`.
+- `reorderai:invoke-provider` → invokes the AI provider, validates response, returns results.
 
-   * sort descending by score
-   * tie-breaker: original order index (stable)
-3. Append ignored paths at the end in original order.
+The content script cannot call `chrome.runtime.openOptionsPage()` directly.
 
-Persist:
+---
 
-* `resultsByPath`
-* `aiOrder`
+## 13. Options page
 
-## 14) Provider adapter: minimum viable
+CRUD for:
+- **Prompt profiles**: create, edit, delete, select active. New → fill fields → Save.
+- **Provider profiles**: create, edit, delete, select active. All fields editable.
+- **Ignore patterns**: add (text input + Enter/button), remove (per-item button).
 
-Implement at least one adapter:
+All settings persisted to `chrome.storage.local` on every change.
 
-* `openai_compat`
+---
 
-### openai_compat (guidelines)
+## 14. Prohibited behaviors
 
-* POST `provider.endpoint`
-* Use messages:
+- Running features on non-PR pages.
+- Sending ignored files to AI.
+- Re-calling AI on toggle (must use cache).
+- Relying on a single fragile selector for diff containers.
+- Storing secrets in `chrome.storage.sync`.
+- Duplicate content script execution (must check `__reorderAiInstalled`).
 
-  * system: fixed system message
-  * user: rendered prompt
-* Enforce JSON output:
+---
 
-  * If provider supports schema-enforced responses, pass the schema accordingly.
-  * Otherwise, rely on the prompt to force JSON-only output and validate strictly on receipt.
+## 15. Test checklist
 
-Headers:
-
-* If `auth.type === "apiKey"`:
-
-  * set `{ [headerName]: apiKey }` (e.g. `Authorization: Bearer <key>`)
-* If `auth.type === "headerTemplate"`:
-
-  * merge `headerTemplateJson`
-
-Timeout:
-
-* AbortController with `timeoutMs`
-
-## 15) Options UI: required CRUD
-
-Options must allow:
-
-* Prompt Profiles:
-
-  * create/edit/delete
-  * select default
-* Ignore patterns:
-
-  * add/remove (and optionally reorder)
-* Provider profiles:
-
-  * create/edit/delete
-  * select active provider
-  * endpoint/model/auth/jsonResponseMode fields
-
-Store:
-
-* settings + profiles in `chrome.storage.local`
-
-## 16) Mandatory test checklist
-
-* Enter PR via `/changes` → UI appears
-* Enter PR via `/files` directly → UI does not appear
-* First AI Order click → one network call + cache stored
-* Toggle Original ↔ AI repeatedly → no additional AI calls
-* Change prompt profile → new cache key, AI called once
-* Change provider settings → new cache key, AI called once
-* Ignore patterns:
-
-  * ignored files excluded from request payload
-  * ignored files always last in final order
-* Dynamic DOM loads → observer reapplies `lastApplied` without new AI calls
-
-## 17) Prohibited behaviors
-
-* Running on `/files` without `/changes` opt-in flag
-* Sending ignored files to AI
-* Re-calling AI on every toggle
-* Relying on a single fragile selector for diff containers
-* Storing secrets in sync storage
+- Enter PR via `/changes` → panel appears.
+- Enter PR via `/files` directly → panel appears (content script is on all github.com pages, gating is by URL pattern).
+- SPA navigate from another GitHub page to PR → panel appears.
+- First AI Order click → one network call + cache stored.
+- Toggle Original/AI repeatedly → no additional AI calls.
+- Change prompt profile → new cache key, AI called once.
+- Change provider settings → new cache key, AI called once.
+- Ignored files excluded from request payload and always last in final order.
+- Dynamic DOM loads → observer reapplies `lastApplied` without new AI calls.
+- Options gear icon → options page opens (via background message).

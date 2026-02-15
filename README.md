@@ -1,76 +1,88 @@
 # Reorder AI (GitHub PR /changes)
 
-A Chrome extension (MV3) that reorders files on GitHub Pull Request diffs by AI-determined review priority, and lets you toggle back to the original order.
+A Chrome extension (MV3) that reorders files on GitHub Pull Request diff pages by AI-determined review priority. Toggle between the original file order and an AI-optimized order designed for human cognitive flow.
 
-This extension is **only active for PRs you entered via `/changes`** (e.g. `https://github.com/<owner>/<repo>/pull/<num>/changes`).
+> **Disclaimer**: This is a just-for-fun project. In a world where AI already reviews code, I wondered if AI could at least help human reviewers by sorting files in a better order. Most of the code was written by AI; I just directed and gave orders. I have no professional experience with JS frontend or Chrome extension development. There are also several critical issues (see below). For all these reasons, I have no plans to publish this on the Chrome Web Store, nor do I intend to develop this project any further.
 
-## What it does
+## How it works
 
-- Adds a small control UI on PR diff pages
-- Generates an **AI Order** (review priority) for changed files
-- Lets you toggle **Original ↔ AI Order** instantly
-- **Caches** AI results locally so you don’t pay/latency-repeat when toggling
-- Supports **ignore patterns**: ignored files are never sent to AI and are always ranked last
-- Supports multiple **prompt profiles** (e.g. `nodejs`, `csharp`) selectable via dropdown
-- Supports configurable **AI providers** (endpoint + model + auth), e.g. Groq, Gemini (via compatible endpoint/proxy), or any OpenAI-compatible API
+1. You open a PR via `/changes` (e.g. `https://github.com/owner/repo/pull/123/changes`).
+2. GitHub redirects to `/files` where diffs render. The extension detects this SPA transition and activates.
+3. A floating panel appears with **Original** and **AI Order** buttons.
+4. Clicking **AI Order** sends file paths and truncated patches to your configured AI provider.
+5. The AI scores each file 0-100 by review priority, groups related files, and returns structured JSON.
+6. The extension physically reorders the DOM diff blocks by score (descending). Ignored files are always placed last.
 
-## Install (development / unpacked)
+The AI prompt uses a three-step approach: group files by logical coupling first, order groups by risk, then order files within each group for comprehension (interface -> implementation -> callers -> tests).
 
-1. Download or clone this repository.
-2. Open Chrome → `chrome://extensions`
-3. Enable **Developer mode**
-4. Click **Load unpacked** and select the `extension/` folder.
+## Known Issues
 
-## How to use
+- **Cannot write reviews after reordering**: This is the most critical issue. Existing review comments display correctly after reordering, but you cannot create new reviews. GitHub's diff UI is built with React, so physically moving DOM nodes likely causes a mismatch between React's internal state (virtual DOM, event handler bindings) and the actual DOM, breaking interactions. Switching back to Original order restores review functionality.
+- **Fragile GitHub DOM manipulation**: GitHub uses a React-based SPA with diff virtualization, making it very tricky to locate and manipulate diff containers. The extension uses multiple heuristics and fallback strategies, but any GitHub UI update could break things.
+- **Limited AI provider testing**: Only tested with Groq (llama-3.3-70b-versatile). Other OpenAI-compatible providers may work but are unverified.
 
-1. Open a PR using **`/changes`**:
-   - `https://github.com/<owner>/<repo>/pull/<num>/changes`
-2. After GitHub shows the diff (often on `/files`), the extension UI appears.
-3. Choose a prompt profile (optional), then click:
-   - **AI Order** to reorder by AI review priority
-   - **Original** to revert
+## Behind the scenes
 
-### Caching behavior
+The hardest part was manipulating GitHub's DOM. Even after telling the AI to connect to the browser and verify directly, it just couldn't get it right. I ended up spending hours inspecting the DOM structure in DevTools myself and going back and forth with the AI — "try this selector, use that approach." Everything else was mostly written by the AI.
 
-- With the same PR version + same prompt profile + same provider settings + same ignore rules:
-  - AI is called **once**
-  - toggling or reapplying AI Order uses the **local cache**
-- Changing prompt/provider/ignore rules will produce a new cache key and may trigger a new AI call.
+## Install
 
-## Options
+1. Clone this repository.
+2. Open `chrome://extensions` and enable **Developer mode**.
+3. Click **Load unpacked** and select the `extension/` folder.
 
-Open the extension’s **Options** page to configure:
+## Usage
 
-### Prompt Profiles
-- Create/edit/delete named prompts (e.g. `nodejs`, `csharp`, `kotlin`)
-- Select the active profile from the in-page dropdown
+Open any PR via `/changes`. The panel appears automatically once diffs load.
 
-### Ignore Patterns
-- Add glob patterns like:
-  - `**/*.lock`, `**/dist/**`, `**/build/**`
-- Ignored files:
-  - are **not** included in AI requests
-  - are always placed **at the bottom**
+- **AI Order** — reorder files by AI review priority.
+- **Original** — revert to GitHub's default order. You must switch back to Original before writing reviews.
+- **More options** — expand to access prompt/provider selection and cache controls.
 
-### AI Providers
-- Configure one or more providers:
-  - **Endpoint URL**
-  - **Model**
-  - **API Key / Headers**
-  - **JSON response mode** (response must be valid JSON for the extension to work)
+The panel is draggable, semi-transparent by default, and becomes opaque on hover.
 
-**Storage note:** Provider secrets (API keys) are stored **locally in your browser** (`chrome.storage.local`), not synced.
+### Caching
 
-## Privacy & safety
+AI is called once per unique combination of: PR version (head SHA or fingerprint), prompt profile, provider config, and ignore patterns. Toggling between Original and AI Order after the first call uses the local cache. Changing any of those inputs produces a new cache key and triggers a fresh AI call.
 
-- The extension may send file paths and (optionally truncated) diff content to your configured AI endpoint.
-- Use ignore patterns and/or provider choices appropriate to your repository sensitivity.
+- With head SHA detected: cache TTL is 7 days.
+- Without head SHA (fallback fingerprint): cache TTL is 1 day.
+
+## Configuration
+
+Open the extension's **Options** page (click the gear icon in the panel).
+
+### Prompt profiles
+
+Create named prompt profiles for different review contexts (e.g. `nodejs`, `csharp`). Each profile has a template with variables: `{{repo}}`, `{{prNumber}}`, `{{title}}`, `{{body}}`, `{{files}}`.
+
+The default `general` profile ships with a cognitive-flow-optimized prompt that instructs the AI to:
+1. Group logically coupled files.
+2. Order groups by risk tier (security > core-logic > data-migration > performance > refactor > tests).
+3. Order within groups for comprehension (contract first, tests last).
+
+### Ignore patterns
+
+Glob patterns for files that should never be sent to AI and always ranked last. Defaults include lock files, `dist/`, `build/`, `vendor/`, `.next/`, and `coverage/`.
+
+### Provider profiles
+
+Configure AI endpoints compatible with the OpenAI chat completions API format. Currently tested with Groq only.
+
+| Field | Description |
+|-------|-------------|
+| Endpoint | Full URL (e.g. `https://api.groq.com/openai/v1/chat/completions`) |
+| Model | Model identifier (e.g. `llama-3.3-70b-versatile`) |
+| Auth Type | `apiKey` (sent as Bearer token), `headerTemplate` (custom headers), or `none` |
+| JSON Response Mode | `schema` (sends full JSON schema to provider) or `object` (sends `json_object` type only) |
+| Timeout | Request timeout in milliseconds (default: 30000) |
+
+API keys are stored in `chrome.storage.local` only. Never synced.
 
 ## Troubleshooting
 
-- UI does not appear:
-  - You likely opened `/files` directly. Open the PR via `/changes`.
-- Only some files reorder:
-  - GitHub may virtualize diffs; only currently-rendered blocks can be physically reordered.
-- AI keeps being called:
-  - Check if prompt/provider/ignore settings changed (cache key changes).
+- **Panel does not appear**: Make sure you navigated to the PR via `/changes`, not `/files` directly. Hard-refresh the GitHub page after installing/updating the extension.
+- **Only some files reorder**: GitHub virtualizes diffs. Only currently-rendered blocks can be reordered.
+- **Can't write reviews after reordering**: This is a known issue. Switch back to Original order first, then write your review.
+- **AI keeps being called**: Check if prompt, provider, or ignore settings changed — each change produces a new cache key.
+- **Options page won't open**: Click the gear icon in the panel. It sends a message to the background service worker to open the options page.
